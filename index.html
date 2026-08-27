@@ -1,0 +1,1468 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>客户分布地图 MVP</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f3ec;
+      --surface: #fffdf8;
+      --surface-2: #ebe7dd;
+      --ink: #20201d;
+      --muted: #6b675f;
+      --line: #d9d2c3;
+      --brand: #176b72;
+      --brand-2: #c4542d;
+      --green: #3d7b49;
+      --yellow: #b7801d;
+      --red: #b84038;
+      --blue: #356ca3;
+      --customer-point-color: #176b72;
+      --shadow: 0 18px 45px rgba(42, 35, 25, 0.12);
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    button, input, select {
+      font: inherit;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+    }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: var(--brand);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    h1 {
+      font-size: 20px;
+      line-height: 1.25;
+      margin: 0;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .panel {
+      display: grid;
+      gap: 12px;
+      padding-top: 4px;
+    }
+
+    .panel h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .file-drop {
+      border: 1px dashed var(--brand);
+      background: rgba(23, 107, 114, 0.07);
+      border-radius: 8px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .file-drop input[type="file"] {
+      display: none;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .action-notes {
+      display: grid;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .action-notes strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .progress {
+      height: 9px;
+      border-radius: 999px;
+      background: rgba(23, 107, 114, 0.14);
+      overflow: hidden;
+    }
+
+    .progress span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: var(--brand);
+      transition: width 220ms ease;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    select, input[type="text"] {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      padding: 9px 10px;
+      outline-color: var(--brand);
+    }
+
+    input[type="color"] {
+      width: 42px;
+      height: 32px;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .button-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      padding: 9px 12px;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--brand);
+      color: #fff;
+      border-color: var(--brand);
+    }
+
+    .btn:disabled {
+      cursor: progress;
+      opacity: 0.75;
+    }
+
+    .legend {
+      display: grid;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .heat-scale {
+      display: grid;
+      gap: 6px;
+    }
+
+    .heat-scale-label {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .heat-scale-swatches {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      height: 10px;
+      overflow: hidden;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.72);
+    }
+
+    .heat-scale-swatches span:nth-child(1) { background: #d92d20; }
+    .heat-scale-swatches span:nth-child(2) { background: #f97316; }
+    .heat-scale-swatches span:nth-child(3) { background: #eab308; }
+    .heat-scale-swatches span:nth-child(4) { background: #16a34a; }
+    .heat-scale-swatches span:nth-child(5) { background: #06b6d4; }
+    .heat-scale-swatches span:nth-child(6) { background: #2563eb; }
+
+    .point-color-control {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 2px;
+    }
+
+    .point-color-preview {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--customer-point-color);
+      border: 2px solid rgba(255,255,255,0.95);
+      box-shadow: 0 3px 8px rgba(20, 55, 58, 0.18);
+      flex: 0 0 auto;
+    }
+
+    .provider-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .provider-grid .field:first-child,
+    .provider-grid .field:nth-child(2) {
+      grid-column: 1 / -1;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--customer-point-color);
+      flex: 0 0 auto;
+    }
+
+    .main {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: auto minmax(420px, 1fr);
+    }
+
+    .topbar {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 253, 248, 0.82);
+      backdrop-filter: blur(14px);
+      display: grid;
+      gap: 14px;
+    }
+
+    .topbar-head {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .topbar h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(145px, 1fr));
+      gap: 10px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      min-width: 0;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .stat-value {
+      margin-top: 6px;
+      font-size: 24px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .map-wrap {
+      position: relative;
+      min-height: 420px;
+      overflow: hidden;
+      background:
+        linear-gradient(120deg, rgba(53,108,163,0.10), transparent 35%),
+        linear-gradient(30deg, transparent 62%, rgba(61,123,73,0.11)),
+        var(--surface-2);
+    }
+
+    .map-wrap:fullscreen,
+    .map-wrap.is-fullscreen {
+      width: 100vw;
+      height: 100vh;
+      min-height: 100vh;
+      background: var(--surface-2);
+    }
+
+    .map-toolbar {
+      position: absolute;
+      z-index: 4;
+      left: 18px;
+      top: 18px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: calc(100% - 36px);
+    }
+
+    .map-toolbar .btn {
+      box-shadow: var(--shadow);
+      background: rgba(255,253,248,0.94);
+    }
+
+    .map-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    #realMap {
+      position: absolute;
+      inset: 0;
+      background: var(--surface-2);
+      z-index: 1;
+    }
+
+    .map-empty {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+
+    .map-empty.is-hidden {
+      display: none;
+    }
+
+    .real-map-badge {
+      position: absolute;
+      right: 18px;
+      top: 18px;
+      z-index: 6;
+      max-width: min(340px, calc(100% - 36px));
+      background: rgba(255,253,248,0.94);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 10px 12px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .map-count-marker {
+      min-width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      padding: 0 10px;
+      display: grid;
+      place-items: center;
+      background: #2563eb;
+      color: #fff;
+      border: 3px solid rgba(255,255,255,0.94);
+      box-shadow: 0 8px 16px var(--marker-shadow, rgba(37, 99, 235, 0.28));
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .map-count-marker.heat-red {
+      background: #d92d20;
+      --marker-shadow: rgba(217, 45, 32, 0.34);
+    }
+
+    .map-count-marker.heat-orange {
+      background: #f97316;
+      --marker-shadow: rgba(249, 115, 22, 0.32);
+    }
+
+    .map-count-marker.heat-yellow {
+      background: #eab308;
+      color: #2c2311;
+      --marker-shadow: rgba(234, 179, 8, 0.30);
+    }
+
+    .map-count-marker.heat-green {
+      background: #16a34a;
+      --marker-shadow: rgba(22, 163, 74, 0.30);
+    }
+
+    .map-count-marker.heat-cyan {
+      background: #06b6d4;
+      color: #062c33;
+      --marker-shadow: rgba(6, 182, 212, 0.30);
+    }
+
+    .map-count-marker.heat-blue {
+      background: #2563eb;
+      --marker-shadow: rgba(37, 99, 235, 0.30);
+    }
+
+    .map-dot-marker {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--brand);
+      border: 2px solid rgba(255,255,255,0.95);
+      box-shadow: 0 4px 9px rgba(20, 55, 58, 0.24);
+    }
+
+    .bottom {
+      padding: 18px 22px 22px;
+      display: grid;
+      grid-template-columns: minmax(280px, 1.1fr) minmax(260px, 0.9fr);
+      gap: 16px;
+      background: var(--bg);
+      border-top: 1px solid var(--line);
+    }
+
+    .section {
+      min-width: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .section h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 430px;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      font-size: 13px;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 700;
+      background: rgba(235, 231, 221, 0.55);
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    td.num, th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .bar-cell {
+      min-width: 125px;
+    }
+
+    .mini-bar {
+      height: 8px;
+      background: rgba(23,107,114,0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 5px;
+    }
+
+    .mini-bar span {
+      display: block;
+      height: 100%;
+      background: var(--brand);
+    }
+
+    .empty {
+      padding: 20px;
+      color: var(--muted);
+      text-align: center;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    @media (max-width: 980px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, minmax(140px, 1fr));
+      }
+
+      .bottom {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .sidebar, .topbar, .bottom {
+        padding-left: 14px;
+        padding-right: 14px;
+      }
+
+      .stats {
+        grid-template-columns: 1fr;
+      }
+
+      .map-wrap {
+        min-height: 520px;
+      }
+
+      .stat-value {
+        font-size: 21px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">图</div>
+        <div>
+          <h1>客户分布地图</h1>
+          <p class="subtitle">Excel / CSV 导入到客户地图</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>客户数据导入</h2>
+        <div class="file-drop">
+          <input id="fileInput" type="file" accept=".csv,.xlsx,.xls">
+          <div class="button-row">
+            <button class="btn" id="openWritableFile" type="button">选择客户文件</button>
+            <button class="btn" id="saveGeocodedFile" type="button" disabled>保存经纬度</button>
+            <button class="btn" id="downloadGeocodedFile" type="button" disabled>下载定位结果</button>
+          </div>
+          <div class="action-notes">
+            <div><strong>保存经纬度：</strong>把经度、纬度、解析状态写回当前选择的原文件，下次导入可跳过已定位客户。</div>
+            <div><strong>下载定位结果：</strong>生成一个带经纬度的新文件，原文件保持不变。</div>
+          </div>
+          <div class="hint">当前原型会自动读取目录中的 <strong>客户地址.csv</strong>；也可以选择同字段 CSV / Excel 文件。支持的浏览器可把经纬度写回同一个文件，否则可下载定位结果。</div>
+          <div class="progress" aria-label="解析进度"><span id="progressBar"></span></div>
+          <div id="progressText" class="hint">等待导入客户数据</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>高德地图</h2>
+        <div class="provider-grid">
+          <div class="field">
+            <label for="mapKey">高德 Web 端 Key</label>
+            <input id="mapKey" type="text" placeholder="粘贴高德开放平台 Key">
+          </div>
+          <div class="field" id="securityField">
+            <label for="amapSecurity">高德安全密钥</label>
+            <input id="amapSecurity" type="text" placeholder="securityJsCode">
+          </div>
+          <div class="field">
+            <label for="mapZoomSelect">初始层级</label>
+            <select id="mapZoomSelect">
+              <option value="city">城市</option>
+              <option value="street">街道</option>
+            </select>
+          </div>
+        </div>
+        <div class="button-row">
+          <button class="btn primary" id="loadRealMap" type="button">加载高德地图</button>
+        </div>
+        <div id="mapProviderStatus" class="hint">填写高德 Key 后加载地图，并用于缺失经纬度地址的自动解析。</div>
+      </section>
+
+      <section class="panel">
+        <h2>图例</h2>
+        <div class="legend">
+          <div class="legend-row"><span class="dot"></span><span>客户点位</span></div>
+          <div class="point-color-control">
+            <span>客户点位颜色</span>
+            <label class="legend-row" for="customerPointColor">
+              <span class="point-color-preview" id="customerPointColorPreview"></span>
+              <input id="customerPointColor" type="color" value="#176b72">
+            </label>
+          </div>
+          <div class="heat-scale" aria-label="聚合数量色阶">
+            <div class="heat-scale-label"><span>聚合数量高</span><span>低</span></div>
+            <div class="heat-scale-swatches"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-head">
+          <div>
+            <h2>客户到底集中在哪里？</h2>
+            <div id="statusText" class="status">正在准备数据</div>
+          </div>
+          <div class="button-row">
+            <button class="btn" id="zoomOut" type="button">缩小</button>
+            <button class="btn" id="zoomIn" type="button">放大</button>
+            <button class="btn" id="fitView" type="button">回到主分布</button>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-label">总客户数</div>
+            <div class="stat-value" id="totalCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">已成功定位</div>
+            <div class="stat-value" id="successCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">未成功定位</div>
+            <div class="stat-value" id="failCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">定位率</div>
+            <div class="stat-value" id="locateRate">0%</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="map-wrap" aria-label="客户地图展示">
+        <div class="map-toolbar">
+          <button class="btn" id="toggleMarkerMode" type="button" aria-pressed="true">显示客户点位</button>
+          <button class="btn" id="toggleMapFullscreen" type="button">全屏</button>
+        </div>
+        <div class="map-stage">
+          <div id="realMap" aria-label="真实地图"></div>
+          <div id="mapEmpty" class="map-empty">请先在左侧填写高德 Web 端 Key 并加载地图。</div>
+        </div>
+        <div id="realMapBadge" class="real-map-badge" style="display:none">真实地图已启用，客户点位会自动聚合显示。</div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      raw: [],
+      enriched: [],
+      filtered: [],
+      headers: [],
+      fileName: "客户地址.csv",
+      fileKind: "csv",
+      fileHandle: null,
+      mapProvider: "amap",
+      realMap: null,
+      realMarkers: [],
+      markerMode: "cluster",
+      customerPointColor: "#176b72",
+      clusterRenderTimer: null,
+      fitOnNextRender: true,
+      loadedScripts: new Set()
+    };
+
+    const GEO_COLUMNS = { lng: "经度", lat: "纬度", status: "解析状态" };
+    const GEOCODE_INTERVAL_MS = 500;
+    const columnAliases = {
+      address: ["通讯地址", "客户地址", "联系地址", "地址"],
+      room: ["房号", "房间号", "房屋编号"],
+      lng: ["经度", "lng", "Lng", "longitude", "Longitude", "lon", "Lon"],
+      lat: ["纬度", "lat", "Lat", "latitude", "Latitude"],
+      status: ["解析状态", "定位状态", "地理编码状态"]
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function getXlsxLib() {
+      const lib = window.XLSX || (typeof XLSX !== "undefined" ? XLSX : null);
+      document.documentElement.dataset.xlsxReady = lib ? "true" : "false";
+      return lib;
+    }
+
+    function parseCsv(text) {
+      const rows = [];
+      let row = [];
+      let cell = "";
+      let quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+        if (char === '"' && quoted && next === '"') {
+          cell += '"';
+          i++;
+        } else if (char === '"') {
+          quoted = !quoted;
+        } else if (char === "," && !quoted) {
+          row.push(cell);
+          cell = "";
+        } else if ((char === "\n" || char === "\r") && !quoted) {
+          if (char === "\r" && next === "\n") i++;
+          row.push(cell);
+          if (row.some((value) => value.trim() !== "")) rows.push(row);
+          row = [];
+          cell = "";
+        } else {
+          cell += char;
+        }
+      }
+      if (cell || row.length) {
+        row.push(cell);
+        rows.push(row);
+      }
+      const headers = (rows.shift() || []).map((header) => header.replace(/^\ufeff/, "").trim());
+      const parsed = rows.map((values, index) => {
+        const item = { _row: index + 1 };
+        headers.forEach((header, headerIndex) => {
+          item[header] = (values[headerIndex] || "").trim();
+        });
+        return item;
+      });
+      Object.defineProperty(parsed, "_headers", { value: headers, enumerable: false });
+      return parsed;
+    }
+
+    function readColumn(row, aliases) {
+      const key = aliases.find((name) => Object.prototype.hasOwnProperty.call(row, name));
+      return key ? String(row[key] ?? "").trim() : "";
+    }
+
+    function findHeader(headers, aliases) {
+      return headers.find((header) => aliases.includes(header)) || "";
+    }
+
+    function parseCoordinate(value) {
+      if (value === null || value === undefined || value === "") return null;
+      const number = Number(String(value).trim());
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function rowLngLat(row) {
+      const lng = parseCoordinate(readColumn(row, columnAliases.lng));
+      const lat = parseCoordinate(readColumn(row, columnAliases.lat));
+      if (lng === null || lat === null) return [null, null];
+      if (lng < 70 || lng > 140 || lat < 0 || lat > 60) return [null, null];
+      return [lng, lat];
+    }
+
+    function geoHeader(type) {
+      return findHeader(state.headers, columnAliases[type]) || GEO_COLUMNS[type];
+    }
+
+    function ensureHeader(header) {
+      if (!state.headers.includes(header)) state.headers.push(header);
+    }
+
+    function syncGeoFields(item, geocodeStatus = item.failed ? "解析失败" : "解析成功") {
+      const lngHeader = geoHeader("lng");
+      const latHeader = geoHeader("lat");
+      const statusHeader = geoHeader("status");
+      item.raw[lngHeader] = item.lng ?? "";
+      item.raw[latHeader] = item.lat ?? "";
+      item.raw[statusHeader] = geocodeStatus;
+      [lngHeader, latHeader, statusHeader].forEach((header) => {
+        if (!state.headers.includes(header)) state.headers.push(header);
+      });
+    }
+
+    function enrichRows(rows) {
+      return rows.map((row, index) => {
+        const address = readColumn(row, columnAliases.address);
+        const [knownLng, knownLat] = rowLngLat(row);
+        const failed = knownLng === null || knownLat === null;
+        return {
+          id: index + 1,
+          room: readColumn(row, columnAliases.room) || `#${index + 1}`,
+          address,
+          lng: knownLng,
+          lat: knownLat,
+          failed,
+          geocoded: false,
+          raw: row
+        };
+      });
+    }
+
+    function formatPct(count, total) {
+      if (!total) return "0%";
+      return `${Math.round((count / total) * 1000) / 10}%`;
+    }
+
+    function setProgress(current, total, prefix = "正在处理") {
+      const pct = total ? Math.round(current / total * 100) : 0;
+      el("progressBar").style.width = `${pct}%`;
+      el("progressText").textContent = total ? `${prefix} ${current.toLocaleString()} / ${total.toLocaleString()} 条` : "等待导入客户数据";
+    }
+
+    function wait(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function processCustomerRows(rows, meta = {}) {
+      state.raw = rows;
+      state.headers = [...(rows._headers || inferHeaders(rows))];
+      state.fileName = meta.fileName || state.fileName || "客户地址.csv";
+      state.fileKind = meta.fileKind || fileKindFromName(state.fileName);
+      state.fileHandle = meta.fileHandle || null;
+      state.enriched = enrichRows(rows);
+      state.filtered = [...state.enriched];
+      state.fitOnNextRender = true;
+
+      const existingLocated = state.enriched.filter((item) => !item.failed).length;
+      const missing = state.enriched.filter((item) => item.failed);
+      setProgress(existingLocated, rows.length, "已识别经纬度");
+      if (missing.length && state.realMap?.geocoder) {
+        await geocodeMissingRows(missing);
+      } else if (missing.length) {
+        el("progressText").textContent = `已导入 ${rows.length.toLocaleString()} 条，其中 ${existingLocated.toLocaleString()} 条已有经纬度，${missing.length.toLocaleString()} 条需加载高德地图后解析。`;
+      } else {
+        el("progressText").textContent = `已导入 ${rows.length.toLocaleString()} 条，全部已包含经纬度，无需重复解析。`;
+      }
+      updateFileButtons();
+      state.filtered = [...state.enriched];
+      render();
+    }
+
+    async function geocodeMissingRows(rows) {
+      if (!rows.length) return;
+      el("statusText").textContent = "正在使用高德解析缺失地址，每秒 2 条";
+      let nextStartAt = Date.now();
+      for (let i = 0; i < rows.length; i++) {
+        const delay = nextStartAt - Date.now();
+        if (delay > 0) await wait(delay);
+        nextStartAt = Date.now() + GEOCODE_INTERVAL_MS;
+        const item = rows[i];
+        const result = await geocodeAddress(item.address);
+        if (result) {
+          item.lng = result.lng;
+          item.lat = result.lat;
+          item.failed = false;
+          item.geocoded = true;
+          syncGeoFields(item, "解析成功");
+        } else {
+          item.failed = true;
+          syncGeoFields(item, "解析失败");
+        }
+        setProgress(i + 1, rows.length, "正在解析缺失地址");
+        if (i < 4 || (i + 1) % 10 === 0 || i === rows.length - 1) render();
+      }
+      const success = state.enriched.filter((item) => !item.failed).length;
+      const failed = state.enriched.filter((item) => item.failed).length;
+      el("progressText").textContent = `解析完成：成功 ${success.toLocaleString()} 条，失败 ${failed.toLocaleString()} 条。可保存或下载带经纬度文件。`;
+      updateFileButtons();
+      state.filtered = [...state.enriched];
+      state.fitOnNextRender = true;
+    }
+
+    function geocodeAddress(address) {
+      if (!address || address.length < 4 || !state.realMap?.geocoder) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+        const timer = setTimeout(() => finish(null), 8000);
+        state.realMap.geocoder.getLocation(address, (status, result) => {
+          const geocode = status === "complete" && result?.geocodes?.[0] ? result.geocodes[0] : null;
+          if (!geocode?.location) {
+            finish(null);
+            return;
+          }
+          const lng = Number(geocode.location.lng);
+          const lat = Number(geocode.location.lat);
+          if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+            finish(null);
+            return;
+          }
+          finish({ lng, lat, geocode });
+        });
+      });
+    }
+
+    function render() {
+      const total = state.filtered.length;
+      const located = state.filtered.filter((item) => !item.failed);
+      const failed = state.filtered.filter((item) => item.failed);
+
+      el("totalCount").textContent = total.toLocaleString();
+      el("successCount").textContent = located.length.toLocaleString();
+      el("failCount").textContent = failed.length.toLocaleString();
+      el("locateRate").textContent = formatPct(located.length, total);
+      el("statusText").textContent = total ? `已导入 ${total.toLocaleString()} 位客户，地图显示 ${located.length.toLocaleString()} 个可定位点位` : "请先导入客户数据";
+
+      renderRealMap(located);
+    }
+
+    function setMapMode(provider) {
+      state.mapProvider = provider;
+      const realActive = provider === "amap" && state.realMap;
+      el("mapEmpty").classList.toggle("is-hidden", realActive);
+      el("realMapBadge").style.display = realActive ? "block" : "none";
+      el("mapProviderStatus").textContent = realActive ? "高德地图已启用，客户点位会自动聚合显示。" : "请先填写高德 Key 并加载地图。";
+      if (!realActive) clearRealMap();
+    }
+
+    function loadScriptOnce(src, globalCheck) {
+      if (globalCheck()) return Promise.resolve();
+      if (state.loadedScripts.has(src)) {
+        return new Promise((resolve, reject) => {
+          const started = Date.now();
+          const timer = setInterval(() => {
+            if (globalCheck()) {
+              clearInterval(timer);
+              resolve();
+            } else if (Date.now() - started > 12000) {
+              clearInterval(timer);
+              reject(new Error("地图脚本加载超时"));
+            }
+          }, 120);
+        });
+      }
+      state.loadedScripts.add(src);
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        const timer = setTimeout(() => {
+          reject(new Error("地图脚本加载超时"));
+          script.remove();
+          state.loadedScripts.delete(src);
+        }, 12000);
+        script.src = src;
+        script.async = true;
+        script.onload = () => {
+          clearTimeout(timer);
+          globalCheck() ? resolve() : reject(new Error("地图脚本已加载但全局对象不可用"));
+        };
+        script.onerror = () => {
+          clearTimeout(timer);
+          state.loadedScripts.delete(src);
+          reject(new Error("地图脚本加载失败"));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    function withTimeout(promise, ms, message) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(message)), ms);
+        Promise.resolve(promise)
+          .then((value) => {
+            clearTimeout(timer);
+            resolve(value);
+          })
+          .catch((error) => {
+            clearTimeout(timer);
+            reject(error);
+          });
+      });
+    }
+
+    async function enableRealMap() {
+      const provider = "amap";
+      const key = el("mapKey").value.trim();
+      if (!key) {
+        el("mapProviderStatus").textContent = "请先填写高德 Web 端 Key。";
+        return;
+      }
+      el("loadRealMap").disabled = true;
+      el("mapProviderStatus").textContent = "正在加载高德地图...";
+      try {
+        clearRealMap();
+        await initRealMap(provider, key);
+        setMapMode(provider);
+        const missing = state.enriched.filter((item) => item.failed);
+        if (missing.length) {
+          await geocodeMissingRows(missing);
+        }
+        state.fitOnNextRender = true;
+        render();
+      } catch (error) {
+        state.realMap = null;
+        setMapMode("amap");
+        el("mapProviderStatus").textContent = `高德地图加载失败：${error.message}`;
+      } finally {
+        el("loadRealMap").disabled = false;
+      }
+    }
+
+    async function initRealMap(provider, key) {
+      const container = el("realMap");
+      container.innerHTML = "";
+      if (provider === "amap") {
+        const securityCode = el("amapSecurity").value.trim();
+        if (securityCode) window._AMapSecurityConfig = { securityJsCode: securityCode };
+        await loadScriptOnce("https://webapi.amap.com/loader.js", () => Boolean(window.AMapLoader));
+        const AMap = await withTimeout(window.AMapLoader.load({ key, version: "2.0", plugins: ["AMap.Scale", "AMap.ToolBar", "AMap.Geocoder"] }), 12000, "高德地图鉴权或初始化超时");
+        const map = new AMap.Map(container, { zoom: initialZoom(), center: [105.0, 35.0], viewMode: "2D" });
+        map.addControl(new AMap.Scale());
+        map.addControl(new AMap.ToolBar({ position: "RB" }));
+        map.on("zoomend", scheduleRealMapRender);
+        map.on("moveend", scheduleRealMapRender);
+        const geocoder = new AMap.Geocoder();
+        state.realMap = { provider, api: AMap, map, geocoder };
+        return;
+      }
+    }
+
+    function initialZoom() {
+      return el("mapZoomSelect").value === "street" ? 13 : 11;
+    }
+
+    function clearRealMap() {
+      if (!state.realMap) return;
+      if (state.realMap.provider === "amap") state.realMap.map.clearMap();
+      state.realMarkers = [];
+    }
+
+    function renderRealMap(located) {
+      if (!state.realMap) return;
+      const visible = located.filter((item) => item.lng && item.lat);
+      if (state.realMap.provider === "amap") renderAmap(visible);
+    }
+
+    function scheduleRealMapRender() {
+      if (!state.realMap) return;
+      clearTimeout(state.clusterRenderTimer);
+      state.clusterRenderTimer = setTimeout(() => {
+        const located = state.filtered.filter((item) => !item.failed);
+        renderRealMap(located);
+      }, 80);
+    }
+
+    function clusterMapItems(customers) {
+      const { map } = state.realMap;
+      const zoom = map.getZoom ? map.getZoom() : initialZoom();
+      const cellSize = zoom >= 16 ? 34 : zoom >= 14 ? 44 : zoom >= 12 ? 58 : 78;
+      const groups = new Map();
+      customers.forEach((item) => {
+        const point = map.lngLatToContainer([item.lng, item.lat]);
+        const x = typeof point.getX === "function" ? point.getX() : point.x;
+        const y = typeof point.getY === "function" ? point.getY() : point.y;
+        const key = `${Math.floor(x / cellSize)}:${Math.floor(y / cellSize)}`;
+        if (!groups.has(key)) groups.set(key, { lngSum: 0, latSum: 0, items: [] });
+        const group = groups.get(key);
+        group.lngSum += item.lng;
+        group.latSum += item.lat;
+        group.items.push(item);
+      });
+      const clusterGroups = [...groups.values()].filter((group) => group.items.length > 1);
+      const clusterCounts = clusterGroups.map((group) => group.items.length);
+      const minClusterCount = Math.min(...clusterCounts);
+      const maxClusterCount = Math.max(...clusterCounts);
+      return [...groups.values()].map((group) => {
+        if (group.items.length === 1) return customerMapItem(group.items[0]);
+        const count = group.items.length;
+        const preview = group.items.slice(0, 5).map((item) => escapeHtml(item.address || item.room)).join("<br>");
+        const more = count > 5 ? `<br>还有 ${count - 5} 位客户` : "";
+        const heatClass = clusterHeatClass(count, minClusterCount, maxClusterCount);
+        return {
+          type: "cluster",
+          title: `${count.toLocaleString()} 位客户`,
+          count,
+          lng: Number((group.lngSum / count).toFixed(6)),
+          lat: Number((group.latSum / count).toFixed(6)),
+          html: `<div class="map-count-marker ${heatClass}">${count}</div>`,
+          body: `${preview}${more}`
+        };
+      });
+    }
+
+    function clusterHeatClass(count, min, max) {
+      const classes = ["heat-blue", "heat-cyan", "heat-green", "heat-yellow", "heat-orange", "heat-red"];
+      if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return classes[classes.length - 1];
+      const ratio = (count - min) / (max - min);
+      const index = Math.min(classes.length - 1, Math.max(0, Math.floor(ratio * classes.length)));
+      return classes[index];
+    }
+
+    function customerMapItem(item) {
+      const color = escapeHtml(state.customerPointColor);
+      return {
+        type: "customer",
+        title: item.room,
+        count: 1,
+        lng: item.lng,
+        lat: item.lat,
+        html: `<div class="map-dot-marker" style="background:${color};"></div>`,
+        body: `${escapeHtml(item.address || "无通讯地址")}`
+      };
+    }
+
+    function renderAmap(visible) {
+      const { api: AMap, map } = state.realMap;
+      map.clearMap();
+      const items = state.markerMode === "cluster" ? clusterMapItems(visible) : visible.map(customerMapItem);
+      const markers = items.map((item) => {
+        const marker = new AMap.Marker({
+          position: [item.lng, item.lat],
+          content: item.html,
+          offset: item.type === "cluster" ? new AMap.Pixel(-21, -21) : new AMap.Pixel(-6, -6)
+        });
+        marker.on("click", () => openAmapInfo(item, marker));
+        return marker;
+      });
+      map.add(markers);
+      state.realMarkers = markers;
+      if (state.fitOnNextRender && markers.length) {
+        map.setFitView(markers, false, [60, 60, 60, 60]);
+        state.fitOnNextRender = false;
+      }
+    }
+
+    function updateMarkerModeButton() {
+      const button = el("toggleMarkerMode");
+      const clusterMode = state.markerMode === "cluster";
+      button.textContent = clusterMode ? "显示客户点位" : "显示聚合点";
+      button.setAttribute("aria-pressed", String(clusterMode));
+    }
+
+    function toggleMarkerMode() {
+      state.markerMode = state.markerMode === "cluster" ? "point" : "cluster";
+      updateMarkerModeButton();
+      render();
+    }
+
+    function updateCustomerPointColor(value) {
+      state.customerPointColor = value || "#176b72";
+      document.documentElement.style.setProperty("--customer-point-color", state.customerPointColor);
+      el("customerPointColor").value = state.customerPointColor;
+      render();
+    }
+
+    function openAmapInfo(item, marker) {
+      const { api: AMap, map } = state.realMap;
+      const info = new AMap.InfoWindow({ content: `<strong>${escapeHtml(item.title)}</strong><div>${item.body}</div>`, offset: new AMap.Pixel(0, -20) });
+      info.open(map, marker.getPosition());
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function inferHeaders(rows) {
+      const keys = [];
+      rows.forEach((row) => {
+        Object.keys(row).forEach((key) => {
+          if (!key.startsWith("_") && !keys.includes(key)) keys.push(key);
+        });
+      });
+      return keys;
+    }
+
+    function fileKindFromName(name) {
+      const lower = String(name || "").toLowerCase();
+      if (lower.endsWith(".xlsx")) return "xlsx";
+      if (lower.endsWith(".xls")) return "xls";
+      return "csv";
+    }
+
+    function outputFileName() {
+      const dot = state.fileName.lastIndexOf(".");
+      const base = dot > -1 ? state.fileName.slice(0, dot) : state.fileName;
+      const ext = state.fileKind === "xlsx" || state.fileKind === "xls" ? "xlsx" : "csv";
+      return `${base}_带经纬度.${ext}`;
+    }
+
+    function syncAllGeoFields() {
+      state.enriched.forEach((item) => syncGeoFields(item));
+    }
+
+    function outputRows() {
+      syncAllGeoFields();
+      return state.raw.map((row) => {
+        const clean = {};
+        state.headers.forEach((header) => {
+          clean[header] = row[header] ?? "";
+        });
+        return clean;
+      });
+    }
+
+    function csvEscape(value) {
+      const text = String(value ?? "");
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    }
+
+    function buildCsvBlob() {
+      const rows = outputRows();
+      const lines = [
+        state.headers.map(csvEscape).join(","),
+        ...rows.map((row) => state.headers.map((header) => csvEscape(row[header])).join(","))
+      ];
+      return new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    }
+
+    function buildExcelBlob() {
+      const xlsx = getXlsxLib();
+      if (!xlsx) return buildCsvBlob();
+      const rows = outputRows();
+      const aoa = [state.headers, ...rows.map((row) => state.headers.map((header) => row[header] ?? ""))];
+      const worksheet = xlsx.utils.aoa_to_sheet(aoa);
+      const workbook = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(workbook, worksheet, "客户地址");
+      const array = xlsx.write(workbook, { bookType: state.fileKind === "xls" ? "xls" : "xlsx", type: "array" });
+      return new Blob([array], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    }
+
+    function buildOutputBlob() {
+      return state.fileKind === "xlsx" || state.fileKind === "xls" ? buildExcelBlob() : buildCsvBlob();
+    }
+
+    function updateFileButtons() {
+      const hasRows = state.raw.length > 0;
+      el("downloadGeocodedFile").disabled = !hasRows;
+      el("saveGeocodedFile").disabled = !hasRows || !state.fileHandle;
+    }
+
+    function downloadGeocodedFile() {
+      const blob = buildOutputBlob();
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = outputFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      el("progressText").textContent = `已生成 ${outputFileName()}，原文件未被改动。`;
+    }
+
+    async function saveGeocodedFile() {
+      if (!state.fileHandle) {
+        downloadGeocodedFile();
+        return;
+      }
+      const writable = await state.fileHandle.createWritable();
+      await writable.write(buildOutputBlob());
+      await writable.close();
+      el("progressText").textContent = `已把经度、纬度和解析状态保存到 ${state.fileName}。`;
+    }
+
+    async function loadDefaultCsv() {
+      try {
+        const response = await fetch("./客户地址.csv", { cache: "no-store" });
+        if (!response.ok) throw new Error("not found");
+        const text = await response.text();
+        await processCustomerRows(parseCsv(text), { fileName: "客户地址.csv", fileKind: "csv" });
+      } catch (error) {
+        el("statusText").textContent = "未能自动读取 CSV，请使用左侧导入按钮";
+        setProgress(0, 0);
+      }
+    }
+
+    function rowsFromWorkbook(workbook, xlsx) {
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const matrix = xlsx.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+      const headers = (matrix.shift() || []).map((header) => String(header).replace(/^\ufeff/, "").trim()).filter(Boolean);
+      const rows = matrix.map((values, index) => {
+        const item = { _row: index + 1 };
+        headers.forEach((header, headerIndex) => {
+          item[header] = values[headerIndex] ?? "";
+        });
+        return item;
+      });
+      Object.defineProperty(rows, "_headers", { value: headers, enumerable: false });
+      return rows;
+    }
+
+    async function loadCustomerFile(file, fileHandle = null) {
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith(".csv")) {
+        const text = await file.text();
+        await processCustomerRows(parseCsv(text), { fileName: file.name, fileKind: "csv", fileHandle });
+        return;
+      }
+      const xlsx = getXlsxLib();
+      if ((lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) && xlsx) {
+        const workbook = xlsx.read(await file.arrayBuffer(), { type: "array" });
+        await processCustomerRows(rowsFromWorkbook(workbook, xlsx), { fileName: file.name, fileKind: fileKindFromName(file.name), fileHandle });
+        return;
+      }
+      el("progressText").textContent = "Excel 解析库未加载成功，请先导入 CSV 文件验证主流程。";
+    }
+
+    el("fileInput").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      await loadCustomerFile(file);
+    });
+
+    el("openWritableFile").addEventListener("click", async () => {
+      if (!window.showOpenFilePicker) {
+        el("fileInput").click();
+        return;
+      }
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "客户地址文件", accept: { "text/csv": [".csv"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"], "application/vnd.ms-excel": [".xls"] } }]
+        });
+        const file = await handle.getFile();
+        await loadCustomerFile(file, handle);
+      } catch (error) {
+        if (error.name !== "AbortError") el("progressText").textContent = `打开文件失败：${error.message}`;
+      }
+    });
+
+    el("downloadGeocodedFile").addEventListener("click", downloadGeocodedFile);
+    el("saveGeocodedFile").addEventListener("click", () => {
+      saveGeocodedFile().catch((error) => {
+        el("progressText").textContent = `保存失败：${error.message}`;
+      });
+    });
+
+    function updateProviderFields() {
+      el("securityField").style.display = "grid";
+      el("mapProviderStatus").textContent = "填写高德 Web 端 Key 后即可加载地图和解析缺失地址。";
+    }
+
+    function restoreMapSettings() {
+      el("mapKey").value = "";
+      el("amapSecurity").value = "";
+      updateProviderFields();
+    }
+
+    function fullscreenElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement;
+    }
+
+    function resizeRealMap() {
+      if (state.realMap?.map?.resize) state.realMap.map.resize();
+    }
+
+    function updateFullscreenButton() {
+      const wrap = document.querySelector(".map-wrap");
+      const active = fullscreenElement() === wrap;
+      wrap.classList.toggle("is-fullscreen", active);
+      el("toggleMapFullscreen").textContent = active ? "退出全屏" : "全屏";
+      setTimeout(resizeRealMap, 80);
+    }
+
+    async function toggleMapFullscreen() {
+      const wrap = document.querySelector(".map-wrap");
+      try {
+        if (fullscreenElement() === wrap) {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+        } else if (wrap.requestFullscreen) {
+          await wrap.requestFullscreen();
+        } else if (wrap.webkitRequestFullscreen) {
+          await wrap.webkitRequestFullscreen();
+        } else {
+          el("mapProviderStatus").textContent = "当前浏览器不支持地图全屏。";
+        }
+      } finally {
+        updateFullscreenButton();
+      }
+    }
+
+    el("zoomIn").addEventListener("click", () => {
+      if (state.realMap?.map?.zoomIn) state.realMap.map.zoomIn();
+    });
+    el("zoomOut").addEventListener("click", () => {
+      if (state.realMap?.map?.zoomOut) state.realMap.map.zoomOut();
+    });
+    el("fitView").addEventListener("click", () => {
+      state.fitOnNextRender = true;
+      render();
+    });
+    el("customerPointColor").addEventListener("input", (event) => updateCustomerPointColor(event.target.value));
+    el("toggleMarkerMode").addEventListener("click", toggleMarkerMode);
+    el("toggleMapFullscreen").addEventListener("click", toggleMapFullscreen);
+
+    el("loadRealMap").addEventListener("click", enableRealMap);
+    document.addEventListener("fullscreenchange", updateFullscreenButton);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+
+    restoreMapSettings();
+    updateCustomerPointColor(state.customerPointColor);
+    updateMarkerModeButton();
+    getXlsxLib();
+    loadDefaultCsv();
+  </script>
+</body>
+</html>
